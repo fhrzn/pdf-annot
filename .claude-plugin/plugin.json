@@ -1,0 +1,10 @@
+{
+  "name": "pdfannot",
+  "description": "Annotate PDF papers together with the user: read their highlights and notes, and add your own.",
+  "author": {
+    "name": "Affandy Fahrizain",
+    "url": "https://github.com/fhrzn"
+  },
+  "repository": "https://github.com/fhrzn/pdf-annot",
+  "license": "AGPL-3.0-or-later"
+}
