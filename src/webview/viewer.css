@@ -1,0 +1,302 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--vscode-editor-background, #1e1e1e);
+  color: var(--vscode-foreground, #cccccc);
+  font-family: var(--vscode-font-family, sans-serif);
+  font-size: 13px;
+}
+
+#toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 12px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border-bottom: 1px solid var(--vscode-editorWidget-border, #454545);
+  z-index: 10;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.toolbarGroup {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+}
+
+#toolbar select,
+#toolbar input[type="text"] {
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--vscode-input-border, #555555);
+  font: inherit;
+}
+
+#zoomSelect {
+  min-width: 120px;
+}
+
+#pageInput {
+  width: 36px;
+  text-align: center;
+}
+
+button {
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+  border: none;
+  border-radius: 2px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+button.swatch.active {
+  border-color: var(--vscode-focusBorder, #ffffff);
+}
+
+#colorPicker {
+  display: inline-flex;
+  gap: 4px;
+}
+
+#statusMessage {
+  color: var(--vscode-errorForeground, #f48771);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#viewerContainer {
+  position: absolute;
+  top: 32px;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  overflow: auto;
+}
+
+#sidebar {
+  position: absolute;
+  top: 32px;
+  bottom: 0;
+  right: 0;
+  width: 300px;
+  display: none;
+  overflow-y: auto;
+  background: var(--vscode-sideBar-background, #252526);
+  border-left: 1px solid var(--vscode-editorWidget-border, #454545);
+}
+
+body.sidebarOpen #sidebar {
+  display: block;
+}
+
+body.sidebarOpen #viewerContainer {
+  right: 300px;
+}
+
+.sidebarEmpty {
+  padding: 12px;
+  opacity: 0.7;
+}
+
+.sidebarItem {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--vscode-editorWidget-border, #454545);
+}
+
+.sidebarItem:hover {
+  background: var(--vscode-list-hoverBackground, #2a2d2e);
+}
+
+.sidebarItem .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 50%;
+}
+
+.sidebarItem .meta {
+  opacity: 0.7;
+  font-size: 11px;
+}
+
+.sidebarItem .times {
+  opacity: 0.55;
+  font-size: 11px;
+}
+
+.sidebarItem .quote {
+  margin-top: 2px;
+}
+
+.sidebarItem .note {
+  margin-top: 2px;
+  font-style: italic;
+  opacity: 0.85;
+}
+
+#selectionToolbar {
+  position: fixed;
+  z-index: 20;
+  padding: 6px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+#selectionToolbar .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#selectionToolbar .row + .row {
+  margin-top: 6px;
+}
+
+#selectionToolbar textarea {
+  width: 220px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--vscode-input-border, #555555);
+}
+
+.sidebarItem .details {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebarItem .deleteButton {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  padding: 2px 4px;
+  background: none;
+  color: inherit;
+  border: none;
+  cursor: pointer;
+  opacity: 0.5;
+}
+
+.sidebarItem .deleteButton:hover {
+  opacity: 1;
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+#highlightPopup {
+  position: fixed;
+  z-index: 20;
+  padding: 6px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+#highlightPopup .meta {
+  margin-bottom: 4px;
+  opacity: 0.7;
+  font-size: 11px;
+}
+
+#highlightPopup textarea {
+  display: block;
+  width: 240px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--vscode-input-border, #555555);
+}
+
+#highlightPopup .row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* The note of a highlight is shown by our own popup when it is clicked, so the read-only popup that pdf.js shows on hover is turned off */
+.annotationLayer .popupAnnotation {
+  display: none !important;
+}
+
+button.iconButton {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+}
+
+#viewerContainer.overHighlight,
+#viewerContainer.overHighlight * {
+  cursor: pointer !important;
+}
+
+#highlightPopup .row + textarea {
+  margin-top: 6px;
+}
+
+#pageMenu {
+  position: fixed;
+  z-index: 30;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.pageMenuItem {
+  padding: 3px 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.pageMenuItem:hover,
+.pageMenuItem.active {
+  background: var(--vscode-list-hoverBackground, #2a2d2e);
+}
+
+.pageMenuItem.active {
+  background: var(--vscode-list-activeSelectionBackground, #094771);
+  color: var(--vscode-list-activeSelectionForeground, #ffffff);
+}
+
+#reloadOverlay {
+  position: fixed;
+  z-index: 5;
+  overflow: hidden;
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+#reloadOverlay canvas {
+  position: absolute;
+}

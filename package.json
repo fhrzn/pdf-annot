@@ -1,0 +1,60 @@
+{
+  "name": "pdfannot",
+  "version": "1.0.0",
+  "main": "./dist/extension.cjs",
+  "scripts": {
+    "test": "npm run build && node --test dist/tests/unit/*.test.js",
+    "build": "tsc && tsc -p src/extension && tsc -p src/webview && node scripts/build.mjs",
+    "test:viewer": "npm run build && node --test dist/tests/viewer/*.test.js",
+    "test:integration": "npm run build && node dist/tests/integration/runTests.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "type": "module",
+  "dependencies": {
+    "mupdf": "^1.28.6",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/vscode": "^1.145.0",
+    "@vscode/test-electron": "^3.1.0",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^7.0.2"
+  },
+  "bin": {
+    "pdfannot": "dist/cli/index.js"
+  },
+  "displayName": "pdfannot",
+  "publisher": "pdfannot-dev",
+  "engines": {
+    "vscode": "^1.145.0"
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "pdfannot.viewer",
+        "displayName": "pdfannot",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "configuration": {
+      "title": "pdfannot",
+      "properties": {
+        "pdfannot.author": {
+          "type": "string",
+          "default": "",
+          "description": "Name saved as the author of the highlights you make in the viewer. When empty, your computer username is used."
+        }
+      }
+    }
+  }
+}

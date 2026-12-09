@@ -1,0 +1,8 @@
+{
+    "permissions": {
+        "allow": [
+            "Bash(npm run test:viewer)",
+            "Bash(npm run test:integration)"
+        ]
+    }
+}
