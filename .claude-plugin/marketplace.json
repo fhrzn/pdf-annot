@@ -1,0 +1,16 @@
+{
+  "name": "pdfannot",
+  "owner": {
+    "name": "Affandy Fahrizain"
+  },
+  "plugins": [
+    {
+      "name": "pdfannot",
+      "source": "./",
+      "description": "Annotate PDF papers together with the user: read their highlights and notes, and add your own."
+    }
+  ],
+  "metadata": {
+    "description": "Skills for annotating PDF papers together with an AI assistant."
+  }
+}

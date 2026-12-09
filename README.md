@@ -40,17 +40,48 @@ Good to know:
 
 ## Let Claude annotate
 
-The command line tool is `dist/cli/index.js`. Run it from the project root:
+Claude works on the same PDF through a skill and a command line tool, `pdfannot`.
+
+### Install the skill
+
+Claude Code, as a plugin (recommended). Run these two lines inside Claude Code:
 
 ```
-node dist/cli/index.js <command> <pdf> [options]
+/plugin marketplace add fhrzn/pdf-annot
+/plugin install pdfannot@pdfannot
 ```
+
+Or copy the skill by hand:
+
+```
+git clone https://github.com/fhrzn/pdf-annot.git
+cp -r pdf-annot/skills/pdfannot ~/.claude/skills/pdfannot
+```
+
+Use `.claude/skills/pdfannot` inside a project instead of `~/.claude/skills/pdfannot` to install it for that project only. Other AI tools that read the same `SKILL.md` format can use the same folder. Check your tool's documentation for where it looks.
+
+What to expect:
+
+- You need Node.js. The first time, the skill installs the command line tool for you with `npm install -g`, and Claude asks you before it runs.
+- Ask Claude about a paper, for example "let's discuss <paper title>". It looks for the PDF in your project folder. If it cannot find it, it asks whether to download it or whether you want to provide the file. The PDF has to be a local file, because the highlights are saved into it.
+- Claude reads your highlights and notes, and adds its own in blue with a short note. Open the PDF in the viewer to see them next to yours.
+- To update the skill, use the `/plugin` menu in Claude Code. To update the tool, run the install command below again.
+
+### The command line tool
+
+The skill installs it for you. To install it yourself:
+
+```
+npm install -g https://github.com/fhrzn/pdf-annot/releases/latest/download/pdfannot.tgz
+```
+
+Then run `pdfannot <command> <pdf> [options]`. From the source code, run `node dist/cli/index.js <command> <pdf> [options]` instead.
 
 Page numbers start at 1.
 
 | Command | What it does |
 |---|---|
-| `list <pdf> [--page N] [--json]` | Lists annotations. `--json` gives page, author, color, text, note, created and modified |
+| `list <pdf> [--page N] [--json]` | Lists annotations. `--json` gives pageNumber, author, color, text, note, created and modified |
 | `text <pdf> --page N` | Prints the text of a page |
 | `render <pdf> --page N --output page.png [--scale 2]` | Saves a page as a PNG, so Claude can see figures and equations |
 | `add <pdf> --in-place --quote "text" [options]` | Highlights a quote |
@@ -68,9 +99,9 @@ Options for `add`:
 Examples:
 
 ```
-node dist/cli/index.js list paper.pdf --json
-node dist/cli/index.js text paper.pdf --page 3
-node dist/cli/index.js add paper.pdf --in-place --page 3 --quote "self-supervised learning" --note "Key claim, check the baseline"
+pdfannot list paper.pdf --json
+pdfannot text paper.pdf --page 3
+pdfannot add paper.pdf --in-place --page 3 --quote "self-supervised learning" --note "Key claim, check the baseline"
 ```
 
 A typical session: you highlight what matters, then ask Claude to run `list --json` and `text`, read your notes, and add its own highlights and replies with `add --in-place`. They appear in your open viewer within a second or two.
@@ -91,7 +122,9 @@ A typical session: you highlight what matters, then ask Claude to run `list --js
 | `npm test` | Unit tests in Node |
 | `npm run test:viewer` | Viewer tests in headless Chrome |
 | `npm run test:integration` | Tests inside a real VS Code. Needs VS Code at `/Applications/Visual Studio Code.app`, or set `VSCODE_PATH` |
-| `npm run package` | Builds the code and creates `dist/pdfannot-<version>.vsix` |
+| `npm run package` | Builds the code and creates both files below |
+| `npm run package:vsix` | Creates `dist/pdfannot-<version>.vsix`, the VS Code extension |
+| `npm run package:cli` | Creates `dist/pdfannot-<version>.tgz`, the command line tool, and a copy named `dist/pdfannot.tgz` |
 | `npm run test:package` | Builds the `.vsix`, unpacks it, and runs the integration tests on the unpacked files |
 
 The integration tests also need the LaTeX Workshop extension installed in VS Code.
@@ -112,19 +145,26 @@ Tests use the clean PDFs in `src/tests/fixtures/`. Do not open those in the view
 
 Plan and decisions: `.agents/pdf-annotation-plan.md`.
 
-### Build the `.vsix` yourself
+### Make a release build
 
-Every upload to the Marketplace needs a higher version than the last one. From the project folder:
+Every upload to the Marketplace needs a higher version than the last one. Pick how big the change is, from the project folder:
 
-```
-npm version 0.1.1 --no-git-tag-version
-npm run package
-```
+| Command | Version change | Use it for |
+|---|---|---|
+| `npm run release:patch` | 0.1.1 → 0.1.2 | small fixes |
+| `npm run release:minor` | 0.1.2 → 0.2.0 | new features |
+| `npm run release:major` | 0.2.0 → 1.0.0 | breaking changes |
 
-1. `npm version` changes the version in `package.json` and `package-lock.json`. The flag keeps it from touching git. Use the next number each time.
-2. `npm run package` builds the code first, then creates `dist/pdfannot-<version>.vsix`. It marks the package as a pre-release, which keeps the Preview badge.
+Each one raises the version in `package.json` and `package-lock.json` (without touching git), then runs `npm run package`. That builds the code and creates two files in `dist/`:
 
-Then either upload the file at https://marketplace.visualstudio.com/manage (**New extension → Visual Studio Code**, or **Update** on an existing one), or publish it from the terminal with `npx vsce publish --packagePath dist/pdfannot-0.1.1.vsix`.
+- `pdfannot-<version>.vsix`, the extension, marked as a pre-release to keep the Preview badge
+- `pdfannot-<version>.tgz`, the command line tool, plus a copy named `pdfannot.tgz`. It holds only the files the CLI needs. The list is in `.npmignore`, and `npm pack --dry-run` shows what would go in.
+
+For an exact number, run `npm version 0.3.0 --no-git-tag-version` and then `npm run package`. Running `npm run package` alone builds again with the current version, so it is safe to repeat.
+
+Then either upload the file at https://marketplace.visualstudio.com/manage (**New extension → Visual Studio Code**, or **Update** on an existing one), or publish it from the terminal with `npx vsce publish --packagePath dist/pdfannot-<version>.vsix`.
+
+To check the command line tool from the `.tgz` without installing it, run `npx -y --package=./dist/pdfannot.tgz pdfannot list paper.pdf` in a folder with a PDF.
 
 Before you publish, run `npm run test:package`. It packs the extension, unpacks it, and runs the integration tests on the unpacked files, so it fails when a file the extension needs is missing from the package.
 

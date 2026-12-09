@@ -1,0 +1,15 @@
+*
+!LICENSE
+!README.md
+!THIRD_PARTY_NOTICES.md
+!dist/
+dist/*
+!dist/cli/
+dist/cli/*
+!dist/cli/**
+!dist/core/
+dist/core/*
+!dist/core/**
+!dist/shared/
+dist/shared/*
+!dist/shared/**

@@ -9,7 +9,12 @@
     "test:integration": "npm run build && node dist/tests/integration/runTests.js",
     "test:package": "node scripts/testPackage.mjs",
     "vscode:prepublish": "npm run build",
-    "package": "vsce package --pre-release --out dist/pdfannot-$npm_package_version.vsix"
+    "package:vsix": "vsce package --pre-release --out dist/pdfannot-$npm_package_version.vsix",
+    "package:cli": "npm run build && npm pack --pack-destination dist && cp dist/pdfannot-$npm_package_version.tgz dist/pdfannot.tgz",
+    "package": "npm run package:vsix && npm run package:cli",
+    "release:patch": "npm version patch --no-git-tag-version && npm run package",
+    "release:minor": "npm version minor --no-git-tag-version && npm run package",
+    "release:major": "npm version major --no-git-tag-version && npm run package"
   },
   "keywords": [
     "pdf",
@@ -26,8 +31,7 @@
   "description": "Annotate academic PDFs in VS Code, together with an AI assistant. Highlights and notes are saved as standard PDF annotations.",
   "type": "module",
   "dependencies": {
-    "mupdf": "^1.28.6",
-    "pdfjs-dist": "^6.5.438"
+    "mupdf": "^1.28.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -35,6 +39,7 @@
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
+    "pdfjs-dist": "^6.5.438",
     "puppeteer-core": "^26.0.0",
     "typescript": "^7.0.2"
   },
