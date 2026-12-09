@@ -48,7 +48,7 @@ async function runScenario(scenario: Scenario, extensionsFolder: string): Promis
 
   await runTests({
     vscodeExecutablePath: vscodePath,
-    extensionDevelopmentPath: projectRoot,
+    extensionDevelopmentPath: process.env.PDFANNOT_EXTENSION_FOLDER ?? projectRoot,
     extensionTestsPath: path.join(projectRoot, "dist/tests/integration/index.cjs"),
     extensionTestsEnv: {
       PDFANNOT_SCENARIO: scenario,

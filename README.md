@@ -81,7 +81,9 @@ A typical session: you highlight what matters, then ask Claude to run `list --js
 - Saves are incremental, so the original file bytes stay untouched at the start of the file. Writes are atomic and use a lock file, so the viewer and the CLI do not overwrite each other.
 - Next to each PDF, `paper.pdf.annotations.json` is a readable copy of the annotations, newest change first. It is rebuilt after every edit. Never edit it by hand, and do not commit it.
 
-## Development
+## Development and contributing
+
+### Commands
 
 | Command | What it runs |
 |---|---|
@@ -89,10 +91,12 @@ A typical session: you highlight what matters, then ask Claude to run `list --js
 | `npm test` | Unit tests in Node |
 | `npm run test:viewer` | Viewer tests in headless Chrome |
 | `npm run test:integration` | Tests inside a real VS Code. Needs VS Code at `/Applications/Visual Studio Code.app`, or set `VSCODE_PATH` |
+| `npm run package` | Builds the code and creates `dist/pdfannot-<version>.vsix` |
+| `npm run test:package` | Builds the `.vsix`, unpacks it, and runs the integration tests on the unpacked files |
 
 The integration tests also need the LaTeX Workshop extension installed in VS Code.
 
-Folders:
+### Folders
 
 ```
 src/core/       PDF reading and writing with mupdf
@@ -107,3 +111,30 @@ scripts/        build script and the first experiments
 Tests use the clean PDFs in `src/tests/fixtures/`. Do not open those in the viewer, because the viewer saves highlights into the file. Use `src/tests/fixtures/manual/` for trying things by hand.
 
 Plan and decisions: `.agents/pdf-annotation-plan.md`.
+
+### Build the `.vsix` yourself
+
+Every upload to the Marketplace needs a higher version than the last one. From the project folder:
+
+```
+npm version 0.1.1 --no-git-tag-version
+npm run package
+```
+
+1. `npm version` changes the version in `package.json` and `package-lock.json`. The flag keeps it from touching git. Use the next number each time.
+2. `npm run package` builds the code first, then creates `dist/pdfannot-<version>.vsix`. It marks the package as a pre-release, which keeps the Preview badge.
+
+Then either upload the file at https://marketplace.visualstudio.com/manage (**New extension → Visual Studio Code**, or **Update** on an existing one), or publish it from the terminal with `npx vsce publish --packagePath dist/pdfannot-0.1.1.vsix`.
+
+Before you publish, run `npm run test:package`. It packs the extension, unpacks it, and runs the integration tests on the unpacked files, so it fails when a file the extension needs is missing from the package.
+
+### Contributing
+
+1. Fork the repo and make a branch.
+2. Keep each change small, and add a test with it.
+3. Run `npm test` and `npm run test:viewer` before you open a pull request. Run `npm run test:integration` too when you change the VS Code side.
+4. Open the pull request with a short description of what changed and why.
+
+Found a bug or have an idea? Open an issue at https://github.com/fhrzn/pdf-annot/issues.
+
+pdfannot is licensed under AGPL-3.0-or-later, so contributions are under the same licence. Third-party code is listed in `THIRD_PARTY_NOTICES.md`.

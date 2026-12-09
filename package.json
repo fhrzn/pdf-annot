@@ -1,17 +1,29 @@
 {
   "name": "pdfannot",
-  "version": "1.0.0",
+  "version": "0.1.1",
   "main": "./dist/extension.cjs",
   "scripts": {
     "test": "npm run build && node --test dist/tests/unit/*.test.js",
     "build": "tsc && tsc -p src/extension && tsc -p src/webview && node scripts/build.mjs",
     "test:viewer": "npm run build && node --test dist/tests/viewer/*.test.js",
-    "test:integration": "npm run build && node dist/tests/integration/runTests.js"
+    "test:integration": "npm run build && node dist/tests/integration/runTests.js",
+    "test:package": "node scripts/testPackage.mjs",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --pre-release --out dist/pdfannot-$npm_package_version.vsix"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
+  "keywords": [
+    "pdf",
+    "annotation",
+    "highlight",
+    "papers",
+    "research"
+  ],
+  "author": {
+    "name": "Affandy Fahrizain",
+    "url": "https://github.com/fhrzn"
+  },
+  "license": "AGPL-3.0-or-later",
+  "description": "Annotate academic PDFs in VS Code, together with an AI assistant. Highlights and notes are saved as standard PDF annotations.",
   "type": "module",
   "dependencies": {
     "mupdf": "^1.28.6",
@@ -19,8 +31,9 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "@types/vscode": "^1.145.0",
+    "@types/vscode": "1.90.0",
     "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "puppeteer-core": "^26.0.0",
     "typescript": "^7.0.2"
@@ -29,9 +42,9 @@
     "pdfannot": "dist/cli/index.js"
   },
   "displayName": "pdfannot",
-  "publisher": "pdfannot-dev",
+  "publisher": "fhrzn",
   "engines": {
-    "vscode": "^1.145.0"
+    "vscode": "^1.90.0"
   },
   "contributes": {
     "customEditors": [
@@ -56,5 +69,18 @@
         }
       }
     }
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fhrzn/pdf-annot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/fhrzn/pdf-annot/issues"
+  },
+  "homepage": "https://github.com/fhrzn/pdf-annot#readme",
+  "categories": [
+    "Other"
+  ],
+  "preview": true,
+  "icon": "images/icon.png"
 }

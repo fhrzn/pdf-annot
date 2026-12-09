@@ -1,0 +1,11 @@
+**
+!package.json
+!README.md
+!LICENSE
+!dist/extension.cjs
+!dist/core/**
+!dist/shared/**
+!dist/webview/**
+!node_modules/mupdf/**
+!THIRD_PARTY_NOTICES.md
+!images/icon.png
