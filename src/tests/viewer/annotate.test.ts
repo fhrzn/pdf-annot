@@ -566,6 +566,60 @@ test("each highlight in the sidebar has a delete button that deletes only that h
   assert.deepEqual(messages[0].target.bounds, itemsInReadingOrder[1].bounds);
 });
 
+test("the sidebar can sort the annotations by date, and keeps the order when the list is sent again", async () => {
+  const { page, items } = await openViewerWithSidebarItems(twoAuthorsPdf);
+  await page.click("#sidebarToggle");
+
+  // The highlights in this file were made by another tool and have no id, so each one gets an id here
+  const itemsInReadingOrder = [...items]
+    .sort((first, second) => first.pageNumber - second.pageNumber || first.bounds[1] - second.bounds[1])
+    .map((item, index) => ({ ...item, id: `item-${index}` }));
+  const readingIds = itemsInReadingOrder.map((item) => item.id);
+  assert.ok(readingIds.length >= 3, "the test needs at least 3 annotations");
+
+  // The second annotation in reading order was changed last, the third has no date, the others have older dates
+  const datedItems = itemsInReadingOrder.map((item, index) => {
+    if (index === 1) {
+      return { ...item, created: "2026-11-01T10:00:00.000Z", modified: "2026-12-09T10:00:00.000Z" };
+    }
+    if (index === 2) {
+      return { ...item, created: "", modified: "" };
+    }
+    return { ...item, created: `2026-12-0${index + 1}T10:00:00.000Z`, modified: "" };
+  });
+  await page.evaluate((listed) => window.postMessage({ type: "annotations", items: listed }, "*"), datedItems as never);
+  await page.waitForFunction("document.querySelector('.sidebarItem').dataset.annotationId === 'item-0'");
+
+  const readRowIds = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".sidebarItem")].map((row) => row.dataset.annotationId));
+
+  assert.deepEqual(await readRowIds(), readingIds, "the default order is the reading order");
+
+  await page.select("#sidebarSort", "newest");
+  const newestIds = await readRowIds();
+  await page.select("#sidebarSort", "oldest");
+  const oldestIds = await readRowIds();
+
+  // The list is drawn again from scratch, so the first row on screen becomes a new element
+  await page.evaluate((listed) => {
+    (window as any).rowBeforeRefresh = document.querySelector(".sidebarItem");
+    window.postMessage({ type: "annotations", items: listed }, "*");
+  }, datedItems as never);
+  await page.waitForFunction("document.querySelector('.sidebarItem') !== window.rowBeforeRefresh");
+  const oldestIdsAfterRefresh = await readRowIds();
+  await page.close();
+
+  console.log("reading:", JSON.stringify(readingIds));
+  console.log("newest: ", JSON.stringify(newestIds));
+  console.log("oldest: ", JSON.stringify(oldestIds));
+
+  const withoutDate = readingIds[2];
+  assert.equal(newestIds[0], readingIds[1], "the annotation changed last comes first");
+  assert.equal(newestIds[newestIds.length - 1], withoutDate, "the annotation with no date comes last");
+  assert.equal(oldestIds[oldestIds.length - 1], withoutDate, "the annotation with no date comes last in the other order too");
+  assert.equal(oldestIds[oldestIds.length - 2], readingIds[1], "the annotation changed last is the last one that has a date");
+  assert.deepEqual(oldestIdsAfterRefresh, oldestIds, "the order stays when the list is refreshed");
+});
+
 test("the sidebar shows when an annotation was added or last changed", async () => {
   const withDates = path.join(outputFolder, "with-dates.pdf");
   await addHighlights({ inputPath: plainPdf, outputPath: withDates, quote: phrase, pageNumber: 1, note: "dated", author: "claude", highlightAll: false });

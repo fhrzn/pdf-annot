@@ -13,6 +13,7 @@ export function activate(context: vscode.ExtensionContext) {
   // The integration tests use this to follow what the viewer does and to send it messages
   return {
     onViewerLoaded: provider.onViewerLoaded,
+    onLoadTimings: provider.onLoadTimings,
     onAnnotationsSent: provider.onAnnotationsSent,
     simulateWebviewMessage: provider.simulateWebviewMessage.bind(provider),
   };

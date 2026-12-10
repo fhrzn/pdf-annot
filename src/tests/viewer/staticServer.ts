@@ -16,11 +16,30 @@ export type StaticServer = {
   close: () => Promise<void>;
 };
 
+// A file is sent in pieces of one megabyte, a short time apart, like a slow connection, so a viewer can show how far it is
+function sendInSlowPieces(filePath: string, response: http.ServerResponse): void {
+  const bytes = fs.readFileSync(filePath);
+  const pieceSize = 1024 * 1024;
+  let sentBytes = 0;
+
+  function sendNextPiece(): void {
+    response.write(bytes.subarray(sentBytes, sentBytes + pieceSize));
+    sentBytes += pieceSize;
+    if (sentBytes >= bytes.length) {
+      response.end();
+    } else {
+      setTimeout(sendNextPiece, 20);
+    }
+  }
+  sendNextPiece();
+}
+
 export async function startStaticServer(rootFolder: string): Promise<StaticServer> {
   const root = path.resolve(rootFolder);
 
   const server = http.createServer((request, response) => {
-    const requestedPath = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+    const requestUrl = new URL(request.url ?? "/", "http://localhost");
+    const requestedPath = decodeURIComponent(requestUrl.pathname);
     const filePath = path.join(root, requestedPath);
     const staysInsideRoot = filePath.startsWith(root);
 
@@ -31,8 +50,13 @@ export async function startStaticServer(rootFolder: string): Promise<StaticServe
     }
 
     const contentType = contentTypes[path.extname(filePath)] ?? "application/octet-stream";
-    response.writeHead(200, { "Content-Type": contentType });
-    fs.createReadStream(filePath).pipe(response);
+    // Without the length, pdf.js cannot tell how big the file is, and so cannot report how far it has read
+    response.writeHead(200, { "Content-Type": contentType, "Content-Length": fs.statSync(filePath).size });
+    if (requestUrl.searchParams.has("slow")) {
+      sendInSlowPieces(filePath, response);
+    } else {
+      fs.createReadStream(filePath).pipe(response);
+    }
   });
 
   // Port 0 lets the system pick a free port

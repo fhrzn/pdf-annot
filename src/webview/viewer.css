@@ -119,6 +119,23 @@ body.sidebarOpen #viewerContainer {
   right: 300px;
 }
 
+#sidebarHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--vscode-sideBar-background, #252526);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--vscode-editorWidget-border, #454545);
+}
+
+#sidebarSort {
+  width: 100%;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--vscode-input-border, #555555);
+  font: inherit;
+}
+
 .sidebarEmpty {
   padding: 12px;
   opacity: 0.7;

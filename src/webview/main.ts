@@ -2,11 +2,13 @@ import * as pdfjsLib from "pdfjs-dist";
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { targetOf } from "../shared/annotationInfo.js";
 import type { AnnotationInfo } from "../shared/annotationInfo.js";
-import { base64ToBytes } from "../shared/base64ToBytes.js";
 import { highlightColorNames } from "../shared/colors.js";
 import { findHighlightAt } from "../shared/hitTest.js";
+import { describeOpeningProgress } from "../shared/openingProgress.js";
+import { isSortOrder } from "../shared/sortAnnotations.js";
+import type { SortOrder } from "../shared/sortAnnotations.js";
 import { parsePageNumber, wheelScaleFactor } from "../shared/zoom.js";
-import type { HostToWebviewMessage, SelectionPart, WebviewToHostMessage } from "../shared/messages.js";
+import type { HostToWebviewMessage, LoadTimings, SelectionPart, WebviewToHostMessage } from "../shared/messages.js";
 import { createHighlightPopup } from "./highlightPopup.js";
 import { createPageMenu } from "./pageMenu.js";
 import { readPagePointUnderMouse } from "./pageGeometry.js";
@@ -35,6 +37,7 @@ type SavedSettings = {
   colorName: string;
   autoHighlight: boolean;
   sidebarOpen: boolean;
+  sortOrder: SortOrder;
 };
 
 const smallestHighlightableTextLength = 2;
@@ -57,7 +60,17 @@ const ui = buildUi(document.getElementById("root") as HTMLElement);
 
 const eventBus = new EventBus();
 const linkService = new PDFLinkService({ eventBus });
-const pdfViewer = new PDFViewer({ container: ui.container, eventBus, linkService });
+// The biggest page image pdf.js draws, in pixels. pdf.js allows 2 ** 25 (33.5 million), which at 200% zoom on a retina screen
+// was 46.8 million pixels drawn for a page and the pages next to it. 2 ** 23 gives 19.4 million there, with the same text at
+// zoom levels up to 150%. The dev page can change it in the address (?maxCanvasPixels=), to compare limits
+const maxCanvasPixels = 2 ** 23;
+
+function readMaxCanvasPixels(): number {
+  const fromAddress = Number(new URLSearchParams(window.location.search).get("maxCanvasPixels"));
+  return vscodeApi === undefined && fromAddress > 0 ? fromAddress : maxCanvasPixels;
+}
+
+const pdfViewer = new PDFViewer({ container: ui.container, eventBus, linkService, maxCanvasPixels: readMaxCanvasPixels() });
 linkService.setViewer(pdfViewer);
 
 // Exposed so the browser tests can read the zoom and the current page
@@ -70,12 +83,37 @@ const savedSettings = (vscodeApi?.getState() ?? {}) as Partial<SavedSettings>;
 let currentColor = highlightColorNames.includes(savedSettings.colorName ?? "") ? (savedSettings.colorName as string) : "yellow";
 let autoHighlightOn = savedSettings.autoHighlight === true;
 let sidebarOpen = savedSettings.sidebarOpen === true;
+let sidebarSortOrder: SortOrder = isSortOrder(savedSettings.sortOrder) ? savedSettings.sortOrder : "reading";
 
 function saveSettings(): void {
-  vscodeApi?.setState({ colorName: currentColor, autoHighlight: autoHighlightOn, sidebarOpen } satisfies SavedSettings);
+  vscodeApi?.setState({ colorName: currentColor, autoHighlight: autoHighlightOn, sidebarOpen, sortOrder: sidebarSortOrder } satisfies SavedSettings);
 }
 
+// The messages shown while a large file opens, so the browser tests can read them
+const openingMessages: string[] = [];
+(window as unknown as { pdfannotOpeningMessages: string[] }).pdfannotOpeningMessages = openingMessages;
+
 let statusTimer: ReturnType<typeof setTimeout> | undefined;
+let openingMessageShown = false;
+
+function showOpeningProgress(loadedBytes: number, totalBytes: number): void {
+  const message = describeOpeningProgress(loadedBytes, totalBytes);
+  if (message === undefined) {
+    return;
+  }
+  // showStatus would clear the message after 5 seconds, and opening can take longer than that
+  clearTimeout(statusTimer);
+  ui.statusMessage.textContent = message;
+  openingMessageShown = true;
+  openingMessages.push(message);
+}
+
+function hideOpeningProgress(): void {
+  if (openingMessageShown) {
+    ui.statusMessage.textContent = "";
+    openingMessageShown = false;
+  }
+}
 function showStatus(message: string): void {
   ui.statusMessage.textContent = message;
   clearTimeout(statusTimer);
@@ -128,6 +166,10 @@ function jumpToAnnotation(item: AnnotationInfo): void {
 
 const sidebarHandlers = { onJump: jumpToAnnotation, onDelete: deleteAnnotation };
 
+function showSidebar(): void {
+  renderSidebar(ui.sidebarList, currentItems, sidebarHandlers, sidebarSortOrder);
+}
+
 async function startWorker(): Promise<void> {
   // The worker file is fetched and wrapped in a blob URL because a webview cannot start a worker from another origin
   const workerUrl = document.body.dataset.workerUrl as string;
@@ -163,7 +205,30 @@ function freeDocument(loadingTask: pdfjsLib.PDFDocumentLoadingTask): void {
   loadingTask.destroy().then(() => documentCounts.destroyed++);
 }
 
-async function loadPdf(bytes: Uint8Array): Promise<void> {
+type LoadClock = {
+  messageDelayMs: number;
+  millisecondsSinceReceived: () => number;
+};
+
+function startLoadClock(sentAt: number): LoadClock {
+  const receivedAt = performance.now();
+  return {
+    messageDelayMs: Date.now() - sentAt,
+    millisecondsSinceReceived: () => Math.round(performance.now() - receivedAt),
+  };
+}
+
+function waitForFirstPageRendered(): Promise<void> {
+  return new Promise((resolve) => eventBus.on("pagerendered", () => resolve(), { once: true }));
+}
+
+// performance.memory exists only in Chromium, which is what VS Code and the browser tests use
+function readJsHeapMegabytes(): number {
+  const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+  return memory === undefined ? 0 : Math.round(memory.usedJSHeapSize / 1024 / 1024);
+}
+
+async function loadPdf(pdfUrl: string, clock: LoadClock): Promise<void> {
   const savedScrollTop = ui.container.scrollTop;
   const savedScaleValue = String(pdfViewer.currentScaleValue || "page-width");
   // The old pages are copied before pdf.js throws them away, and stay on screen until the new pages are drawn
@@ -171,7 +236,9 @@ async function loadPdf(bytes: Uint8Array): Promise<void> {
 
   const dataUrl = document.body.dataset.pdfjsDataUrl as string;
   const loadingTask = pdfjsLib.getDocument({
-    data: bytes,
+    url: pdfUrl,
+    // In a VS Code webview the worker's own fetch of fonts and cmaps never answers, so the page fetches them for the worker
+    useWorkerFetch: false,
     cMapUrl: `${dataUrl}/cmaps/`,
     cMapPacked: true,
     standardFontDataUrl: `${dataUrl}/standard_fonts/`,
@@ -179,9 +246,20 @@ async function loadPdf(bytes: Uint8Array): Promise<void> {
   });
   documentCounts.opened++;
 
+  let bytesRead = 0;
+  let fileBytes = 0;
+  loadingTask.onProgress = (progress: { loaded: number; total?: number }) => {
+    bytesRead = progress.loaded;
+    fileBytes = progress.total ?? fileBytes;
+    showOpeningProgress(bytesRead, fileBytes);
+  };
+
   try {
     const pdfDocument = await loadingTask.promise;
+    const parsedMs = clock.millisecondsSinceReceived();
+    const bytesReadWhenParsed = bytesRead;
 
+    const firstPageRendered = waitForFirstPageRendered();
     const pagesReady = waitForPagesInit();
     pdfViewer.setDocument(pdfDocument);
     linkService.setDocument(pdfDocument, null);
@@ -195,15 +273,32 @@ async function loadPdf(bytes: Uint8Array): Promise<void> {
     isFirstLoad = false;
     const pagesDrawn = overlay === undefined ? Promise.resolve() : waitForVisiblePagesToDraw(ui.container, eventBus);
 
+    const highlightCount = await countHighlights(pdfDocument);
+    const highlightsCountedMs = clock.millisecondsSinceReceived();
     const state: ViewerState = {
       pageCount: pdfDocument.numPages,
-      annotationCount: await countHighlights(pdfDocument),
+      annotationCount: highlightCount,
       page: pdfViewer.currentPageNumber,
       scrollTop: ui.container.scrollTop,
       scaleValue: String(pdfViewer.currentScaleValue),
     };
     (window as unknown as { pdfannotState: ViewerState }).pdfannotState = state;
     sendToHost({ type: "loaded", ...state });
+
+    firstPageRendered.then(() => {
+      hideOpeningProgress();
+      const timings: LoadTimings = {
+        messageDelayMs: clock.messageDelayMs,
+        parsedMs,
+        firstPageRenderedMs: clock.millisecondsSinceReceived(),
+        highlightsCountedMs,
+        bytesReadWhenParsed,
+        fileBytes,
+        jsHeapMegabytes: readJsHeapMegabytes(),
+      };
+      (window as unknown as { pdfannotTimings: LoadTimings }).pdfannotTimings = timings;
+      sendToHost({ type: "loadTimings", timings });
+    });
 
     await pagesDrawn;
     const previousLoadingTask = shownLoadingTask;
@@ -215,6 +310,7 @@ async function loadPdf(bytes: Uint8Array): Promise<void> {
     freeDocument(loadingTask);
     throw error;
   } finally {
+    hideOpeningProgress();
     overlay?.remove();
   }
 }
@@ -342,6 +438,11 @@ ui.autoHighlight.addEventListener("change", () => {
 ui.undo.addEventListener("click", () => sendToHost({ type: "undo" }));
 ui.redo.addEventListener("click", () => sendToHost({ type: "redo" }));
 ui.sidebarToggle.addEventListener("click", () => setSidebarOpen(!sidebarOpen));
+ui.sidebarSort.addEventListener("change", () => {
+  sidebarSortOrder = ui.sidebarSort.value as SortOrder;
+  saveSettings();
+  showSidebar();
+});
 
 // The page shows a hand over any highlight, not only over the ones that have a note
 ui.container.addEventListener("mousemove", (event) => {
@@ -378,13 +479,12 @@ document.addEventListener("keydown", (event) => {
 window.addEventListener("message", (event) => {
   const message = event.data as HostToWebviewMessage;
   if (message.type === "load") {
-    // The file arrives as base64 text, because VS Code does not reliably pass byte arrays between the host and the webview
-    const bytes = base64ToBytes(message.base64);
-    loadChain = loadChain.then(() => loadPdf(bytes)).catch(showError);
+    const clock = startLoadClock(message.sentAt);
+    loadChain = loadChain.then(() => loadPdf(message.url, clock)).catch(showError);
   } else if (message.type === "annotations") {
     currentItems = message.items;
     highlightPopup.hide();
-    renderSidebar(ui.sidebarList, currentItems, sidebarHandlers);
+    showSidebar();
   } else if (message.type === "historyState") {
     ui.undo.disabled = !message.canUndo;
     ui.redo.disabled = !message.canRedo;
@@ -397,15 +497,15 @@ async function start(): Promise<void> {
   chooseColor(currentColor);
   ui.autoHighlight.checked = autoHighlightOn;
   setSidebarOpen(sidebarOpen);
-  renderSidebar(ui.sidebarList, [], sidebarHandlers);
+  ui.sidebarSort.value = sidebarSortOrder;
+  showSidebar();
 
   await startWorker();
   // Outside VS Code (the dev page), the PDF to open is given in the address as ?pdf=
   const pdfUrl = new URLSearchParams(window.location.search).get("pdf");
   if (pdfUrl !== null) {
-    const response = await fetch(pdfUrl);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    loadChain = loadChain.then(() => loadPdf(bytes));
+    const clock = startLoadClock(Date.now());
+    loadChain = loadChain.then(() => loadPdf(pdfUrl, clock));
     await loadChain;
   }
   sendToHost({ type: "ready" });

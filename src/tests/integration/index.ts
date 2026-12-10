@@ -1,10 +1,10 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { PDFPage } from "mupdf";
 import * as vscode from "vscode";
-import type { AnnotationsSentEvent, ViewerLoadedEvent } from "../../extension/pdfViewerProvider.js";
+import type { AnnotationsSentEvent, LoadTimingsEvent, ViewerLoadedEvent } from "../../extension/pdfViewerProvider.js";
 import type { WebviewToHostMessage } from "../../shared/messages.js";
 
 const runCommand = promisify(execFile);
@@ -15,6 +15,7 @@ const configuredAuthor = "Test Reader";
 
 type ExtensionApi = {
   onViewerLoaded: vscode.Event<ViewerLoadedEvent>;
+  onLoadTimings: vscode.Event<LoadTimingsEvent>;
   onAnnotationsSent: vscode.Event<AnnotationsSentEvent>;
   simulateWebviewMessage: (uri: vscode.Uri, message: WebviewToHostMessage) => void;
 };
@@ -25,9 +26,13 @@ const nodePath = process.env.PDFANNOT_NODE as string;
 const livePdfPath = path.join(workspace, "live.pdf");
 const livePdfUri = vscode.Uri.file(livePdfPath);
 const cliPath = path.join(projectRoot, "dist/cli/index.js");
+const defaultLargePdf = path.join(projectRoot, "src/tests/fixtures/The KnowWhereGraph  A Large‐Scale Geo‐Knowledge Graph for Interdisciplinary Knowledge.pdf");
+// A bigger copy of the same paper can be given to see how the viewer handles a much larger file (see scripts/makeLargePdf.mjs)
+const largePdfSource = process.env.PDFANNOT_LARGE_PDF || defaultLargePdf;
 
 const loadedEvents: ViewerLoadedEvent[] = [];
 const annotationEvents: AnnotationsSentEvent[] = [];
+const timingsEvents: LoadTimingsEvent[] = [];
 let extensionApi: ExtensionApi;
 
 function sleep(milliseconds: number): Promise<void> {
@@ -79,6 +84,7 @@ async function activateOurExtension(): Promise<void> {
   extensionApi = await extension.activate();
   extensionApi.onViewerLoaded((event) => loadedEvents.push(event));
   extensionApi.onAnnotationsSent((event) => annotationEvents.push(event));
+  extensionApi.onLoadTimings((event) => timingsEvents.push(event));
   console.log("PASS extension pdfannot activated");
 }
 
@@ -236,6 +242,119 @@ async function runEditsFromTheViewer(added: { id: string; created: string; modif
   console.log("PASS undo brought the deleted highlight back with the same id and creation date");
 }
 
+function describeProcess(command: string): string {
+  if (command.includes("Helper (Renderer)")) {
+    return "renderers (windows and webviews)";
+  }
+  if (command.includes("Helper (Plugin)")) {
+    return "extension host";
+  }
+  return "other";
+}
+
+// The memory of the whole test VS Code, found by walking up from this process to the VS Code main process, in megabytes for each kind of process
+function readVsCodeMemoryMegabytes(): Record<string, number> {
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,rss=,command="])
+    .toString()
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const [pid, parentPid, rss] = line.trim().split(/\s+/, 3).map(Number);
+      return { pid, parentPid, rss, command: line };
+    });
+
+  let mainProcess = rows.find((row) => row.pid === process.pid);
+  while (mainProcess !== undefined && !(mainProcess.command.includes("/Contents/MacOS/Code") && !mainProcess.command.includes("Helper"))) {
+    mainProcess = rows.find((row) => row.pid === mainProcess!.parentPid);
+  }
+  if (mainProcess === undefined) {
+    throw new Error("could not find the VS Code main process above the extension host");
+  }
+
+  const treePids = new Set([mainProcess.pid]);
+  let foundNewProcess = true;
+  while (foundNewProcess) {
+    foundNewProcess = false;
+    for (const row of rows) {
+      if (treePids.has(row.parentPid) && !treePids.has(row.pid)) {
+        treePids.add(row.pid);
+        foundNewProcess = true;
+      }
+    }
+  }
+
+  const kilobytesByKind: Record<string, number> = { total: 0 };
+  for (const row of rows.filter((candidate) => treePids.has(candidate.pid))) {
+    const kind = describeProcess(row.command);
+    kilobytesByKind[kind] = (kilobytesByKind[kind] ?? 0) + row.rss;
+    kilobytesByKind.total += row.rss;
+  }
+  return Object.fromEntries(Object.entries(kilobytesByKind).map(([kind, kilobytes]) => [kind, Math.round(kilobytes / 1024)]));
+}
+
+function describeMemoryChange(before: Record<string, number>, after: Record<string, number>): string {
+  return Object.keys(after)
+    .map((kind) => `${kind} ${before[kind] ?? 0} -> ${after[kind]} MB (${after[kind] - (before[kind] ?? 0)})`)
+    .join(" | ");
+}
+
+async function waitForTimingsOf(uri: vscode.Uri, timingsBefore: number): Promise<LoadTimingsEvent> {
+  await waitFor(
+    "the viewer to report the load timings",
+    () => timingsEvents.slice(timingsBefore).some((event) => event.uri === uri.toString()),
+    30000,
+    () => `timings seen: ${JSON.stringify(timingsEvents.map((event) => event.uri))}, loaded events: ${JSON.stringify(loadedEvents.slice(-3))}`,
+  );
+  return timingsEvents.slice(timingsBefore).find((event) => event.uri === uri.toString())!;
+}
+
+async function runLargePdfLoad(): Promise<void> {
+  const largePdfPath = path.join(workspace, "large.pdf");
+  fs.copyFileSync(largePdfSource, largePdfPath);
+  const largePdfUri = vscode.Uri.file(largePdfPath);
+  const sizeMegabytes = (fs.statSync(largePdfPath).size / 1024 / 1024).toFixed(1);
+
+  await sleep(2000);
+  const memoryBefore = readVsCodeMemoryMegabytes();
+  const timingsBeforeOpen = timingsEvents.length;
+  const loadedBeforeOpen = loadedEvents.length;
+  const openStartedAt = Date.now();
+  await vscode.commands.executeCommand("vscode.open", largePdfUri);
+  const opened = await waitForTimingsOf(largePdfUri, timingsBeforeOpen);
+  const openElapsedMs = Date.now() - openStartedAt;
+  const loadedEvent = loadedEvents.slice(loadedBeforeOpen).find((event) => event.uri === largePdfUri.toString());
+  if (loadedEvent === undefined || loadedEvent.pageCount !== 20) {
+    throw new Error(`expected the large PDF to load with 20 pages, got ${JSON.stringify(loadedEvent)}`);
+  }
+  console.log(`PASS large PDF (${sizeMegabytes} MB, ${loadedEvent.pageCount} pages) opened: ${openElapsedMs} ms from vscode.open to the first page, timings ${JSON.stringify(opened.timings)}`);
+
+  // A highlight from the viewer makes the file change, and the viewer opens the new file
+  const mupdf = await import("mupdf");
+  const page = mupdf.Document.openDocument(fs.readFileSync(largePdfPath), "application/pdf").asPDF()!.loadPage(0) as PDFPage;
+  const quads = page.search("KnowWhereGraph", "ignore-case")[0];
+  const highlightsBeforeEdit = loadedEvent.annotationCount;
+  const timingsBeforeReload = timingsEvents.length;
+  const loadedBeforeReload = loadedEvents.length;
+  const reloadStartedAt = Date.now();
+  extensionApi.simulateWebviewMessage(largePdfUri, {
+    type: "addHighlight",
+    parts: [{ pageNumber: 1, text: "KnowWhereGraph", quads }],
+    color: "yellow",
+    note: "",
+  });
+  const reloaded = await waitForTimingsOf(largePdfUri, timingsBeforeReload);
+  const reloadElapsedMs = Date.now() - reloadStartedAt;
+  const reloadedEvent = loadedEvents.slice(loadedBeforeReload).find((event) => event.uri === largePdfUri.toString());
+  if (reloadedEvent === undefined || reloadedEvent.annotationCount !== highlightsBeforeEdit + 1) {
+    throw new Error(`expected ${highlightsBeforeEdit + 1} highlights after the edit, got ${JSON.stringify(reloadedEvent)}`);
+  }
+  console.log(`PASS large PDF after adding a highlight: ${reloadElapsedMs} ms from the edit to the first page, timings ${JSON.stringify(reloaded.timings)}`);
+
+  await sleep(3000);
+  const memoryAfter = readVsCodeMemoryMegabytes();
+  console.log(`PASS memory of VS Code before and after opening the large PDF and one edit: ${describeMemoryChange(memoryBefore, memoryAfter)}`);
+}
+
 async function runWithConfig(): Promise<void> {
   await waitFor(
     "the workspace setting editorAssociations to be loaded",
@@ -276,6 +395,7 @@ async function runWithConfig(): Promise<void> {
   }
 
   await runHighlightsFromTheViewer();
+  await runLargePdfLoad();
 
   // Coexistence: LaTeX Workshop is still installed and can still open the same file
   if (vscode.extensions.getExtension("james-yu.latex-workshop") === undefined) {

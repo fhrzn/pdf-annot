@@ -1,4 +1,6 @@
 import type { AnnotationInfo } from "../shared/annotationInfo.js";
+import { sortAnnotations } from "../shared/sortAnnotations.js";
+import type { SortOrder } from "../shared/sortAnnotations.js";
 import { describeTimes } from "./formatDate.js";
 import { trashIcon } from "./icons.js";
 
@@ -12,7 +14,7 @@ function describeAuthorAndPage(item: AnnotationInfo): string {
   return `p.${item.pageNumber} · ${author}`;
 }
 
-export function renderSidebar(listElement: HTMLElement, items: AnnotationInfo[], handlers: SidebarHandlers): void {
+export function renderSidebar(listElement: HTMLElement, items: AnnotationInfo[], handlers: SidebarHandlers, sortOrder: SortOrder): void {
   listElement.replaceChildren();
 
   if (items.length === 0) {
@@ -23,8 +25,7 @@ export function renderSidebar(listElement: HTMLElement, items: AnnotationInfo[],
     return;
   }
 
-  const itemsInReadingOrder = [...items].sort((first, second) => first.pageNumber - second.pageNumber || first.bounds[1] - second.bounds[1]);
-  for (const item of itemsInReadingOrder) {
+  for (const item of sortAnnotations(items, sortOrder)) {
     const row = document.createElement("div");
     row.className = "sidebarItem";
     row.dataset.annotationId = item.id;

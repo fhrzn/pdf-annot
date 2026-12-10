@@ -5,12 +5,17 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import puppeteer from "puppeteer-core";
 import type { Browser, Page } from "puppeteer-core";
+import { makePaddedPdf } from "../testHelpers.js";
 import { startStaticServer } from "./staticServer.js";
 import type { StaticServer } from "./staticServer.js";
 
 const chromePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const plainPdf = "src/tests/fixtures/126014744-fixture.pdf";
 const twoAuthorsPdf = "src/tests/fixtures/126014744-two-authors-fixture.pdf";
+const largePdf = "src/tests/fixtures/The KnowWhereGraph  A Large‐Scale Geo‐Knowledge Graph for Interdisciplinary Knowledge.pdf";
+
+const outputFolder = "dist/viewer-test-output";
+const paddedPdf = `${outputFolder}/padded-26mb.pdf`;
 
 let server: StaticServer;
 let browser: Browser;
@@ -18,6 +23,9 @@ let browser: Browser;
 before(async () => {
   assert.ok(fs.existsSync(chromePath), `Chrome not found at ${chromePath}, set CHROME_PATH`);
   assert.ok(fs.existsSync(twoAuthorsPdf), `${twoAuthorsPdf} is missing`);
+  assert.ok(fs.existsSync(largePdf), `${largePdf} is missing`);
+  fs.mkdirSync(outputFolder, { recursive: true });
+  makePaddedPdf(largePdf, paddedPdf, 23);
   server = await startStaticServer(".");
   browser = await puppeteer.launch({ executablePath: chromePath, headless: true });
 });
@@ -30,7 +38,7 @@ after(async () => {
 async function openViewer(pdfPath: string): Promise<Page> {
   const page = await browser.newPage();
   await page.setViewport({ width: 1000, height: 900 });
-  await page.goto(`http://localhost:${server.port}/dist/webview/index.html?pdf=/${pdfPath}`);
+  await page.goto(`http://localhost:${server.port}/dist/webview/index.html?pdf=/${encodeURI(pdfPath)}`);
   await page.waitForFunction("window.pdfannotState !== undefined", { timeout: 20000 });
   await waitForFirstPageToRender(page);
   return page;
@@ -63,18 +71,18 @@ async function countHighlightPixels(page: Page): Promise<{ blue: number; yellow:
   });
 }
 
+let reloadCounter = 0;
+
 async function sendPdfToViewer(page: Page, pdfPath: string): Promise<number> {
   const startedAt = Date.now();
-  await page.evaluate(async (url) => {
-    const response = await fetch(url);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    let binaryText = "";
-    for (const byte of bytes) {
-      binaryText += String.fromCharCode(byte);
-    }
-    (window as any).stateBeforeReload = (window as any).pdfannotState;
-    window.postMessage({ type: "load", base64: btoa(binaryText) }, "*");
-  }, `/${pdfPath}`);
+  reloadCounter++;
+  await page.evaluate(
+    (url) => {
+      (window as any).stateBeforeReload = (window as any).pdfannotState;
+      window.postMessage({ type: "load", url, sentAt: Date.now() }, "*");
+    },
+    `/${encodeURI(pdfPath)}?v=${reloadCounter}`,
+  );
   await page.waitForFunction("window.pdfannotState !== window.stateBeforeReload", { timeout: 20000 });
   return Date.now() - startedAt;
 }
@@ -99,6 +107,39 @@ test("pdf.js draws the highlights written by mupdf, in the color stored for each
   assert.ok(plainPixels.blue < 50 && plainPixels.yellow < 50, "the PDF without annotations must have no highlight colors");
   assert.ok(pixels.blue > 200, `expected blue highlight pixels for claude, got ${pixels.blue}`);
   assert.ok(pixels.yellow > 200, `expected yellow highlight pixels for the other author, got ${pixels.yellow}`);
+});
+
+test("a paper with spaces and a non-ASCII hyphen in its file name opens by URL and reports its load timings", async () => {
+  const page = await openViewer(largePdf);
+  const state = (await page.evaluate("window.pdfannotState")) as { pageCount: number };
+  await page.waitForFunction("window.pdfannotTimings !== undefined", { timeout: 20000 });
+  const timings = (await page.evaluate("window.pdfannotTimings")) as Record<string, number>;
+  await page.close();
+
+  console.log("load timings:", JSON.stringify(timings));
+  assert.equal(state.pageCount, 20);
+  assert.equal(timings.fileBytes, fs.statSync(largePdf).size);
+  assert.ok(timings.parsedMs > 0 && timings.firstPageRenderedMs >= timings.parsedMs, "the parsed time must come before the first page");
+});
+
+test("a large file shows how far it is opened, and a small file shows no message", async () => {
+  const largePage = await openViewer(`${paddedPdf}?slow`);
+  const largeMessages = (await largePage.evaluate("window.pdfannotOpeningMessages")) as string[];
+  const statusAfterOpening = await largePage.evaluate("document.getElementById('statusMessage').textContent");
+  await largePage.close();
+
+  const smallPage = await openViewer(plainPdf);
+  const smallMessages = (await smallPage.evaluate("window.pdfannotOpeningMessages")) as string[];
+  await smallPage.close();
+
+  console.log(`26 MB file: ${largeMessages.length} messages, first "${largeMessages[0]}", last "${largeMessages[largeMessages.length - 1]}"`);
+  assert.ok(largeMessages.length > 1, "the progress should be shown more than once while the file is read");
+  assert.ok(largeMessages.every((message) => /^Opening 27 MB\.\.\. \d+%$/.test(message)), `unexpected messages: ${JSON.stringify(largeMessages.slice(0, 3))}`);
+  const percents = largeMessages.map((message) => Number(/(\d+)%/.exec(message)![1]));
+  assert.ok(percents[0] < 50 && percents[percents.length - 1] >= 99, `the percentage should grow from the start to the end: ${JSON.stringify(percents)}`);
+  assert.deepEqual([...percents].sort((first, second) => first - second), percents, "the percentage should never go down");
+  assert.equal(statusAfterOpening, "", "the message must be gone when the first page is shown");
+  assert.deepEqual(smallMessages, []);
 });
 
 test("hovering a highlight that has a note shows no note popup", async () => {
