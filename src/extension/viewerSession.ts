@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import * as vscode from "vscode";
 import type { StoredHighlight } from "../core/annotationEdits.js";
 import type { AnnotationInfo, AnnotationTarget } from "../shared/annotationInfo.js";
-import type { HostToWebviewMessage, WebviewToHostMessage } from "../shared/messages.js";
+import type { HostToWebviewMessage, LoadTimings, WebviewToHostMessage } from "../shared/messages.js";
 
 export type ViewerLoadedEvent = {
   uri: string;
@@ -19,8 +19,14 @@ export type AnnotationsSentEvent = {
   items: AnnotationInfo[];
 };
 
+export type LoadTimingsEvent = {
+  uri: string;
+  timings: LoadTimings;
+};
+
 type SessionEvents = {
   onLoaded: (event: ViewerLoadedEvent) => void;
+  onLoadTimings: (event: LoadTimingsEvent) => void;
   onAnnotationsSent: (event: AnnotationsSentEvent) => void;
 };
 
@@ -78,17 +84,22 @@ export class ViewerSession {
     await this.post({ type: "historyState", canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 });
   }
 
+  // The viewer reads the file itself from this address. The file signature in the address makes sure it never shows a cached older copy
+  private webviewUrlOf(fileSignature: string): string {
+    return this.webview.asWebviewUri(this.uri).with({ query: fileSignature }).toString();
+  }
+
   async sendFile(): Promise<void> {
     // The file signature is taken before reading, so a change made while reading is noticed by the next check
     const fileStat = await vscode.workspace.fs.stat(this.uri);
-    this.lastSentSignature = `${fileStat.mtime}:${fileStat.size}`;
-    const bytes = await vscode.workspace.fs.readFile(this.uri);
-    await this.post({ type: "load", base64: Buffer.from(bytes).toString("base64") });
+    const fileSignature = `${fileStat.mtime}:${fileStat.size}`;
+    this.lastSentSignature = fileSignature;
+    await this.post({ type: "load", url: this.webviewUrlOf(fileSignature), sentAt: Date.now() });
 
     const core = await loadCore(this.extensionUri);
     let items: AnnotationInfo[] = [];
     try {
-      const { pdf } = core.opening.openPdfFromBytes(bytes, this.uri.fsPath);
+      const { pdf } = core.opening.openPdf(this.uri.fsPath);
       items = core.listing.listAnnotations(pdf);
     } catch (error) {
       await this.post({ type: "status", message: `Could not read the annotations: ${(error as Error).message}` });
@@ -132,6 +143,8 @@ export class ViewerSession {
       this.enqueue(() => this.sendFile());
     } else if (message.type === "loaded") {
       this.events.onLoaded({ ...message, uri: this.uri.toString() });
+    } else if (message.type === "loadTimings") {
+      this.events.onLoadTimings({ uri: this.uri.toString(), timings: message.timings });
     } else if (message.type === "error") {
       vscode.window.showErrorMessage(`pdfannot could not show the PDF: ${message.message}`);
     } else if (message.type === "addHighlight") {

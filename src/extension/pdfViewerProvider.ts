@@ -2,15 +2,18 @@ import path from "node:path";
 import * as vscode from "vscode";
 import type { WebviewToHostMessage } from "../shared/messages.js";
 import { ViewerSession } from "./viewerSession.js";
-import type { AnnotationsSentEvent, ViewerLoadedEvent } from "./viewerSession.js";
+import type { AnnotationsSentEvent, LoadTimingsEvent, ViewerLoadedEvent } from "./viewerSession.js";
 
-export type { AnnotationsSentEvent, ViewerLoadedEvent };
+export type { AnnotationsSentEvent, LoadTimingsEvent, ViewerLoadedEvent };
 
 export class PdfViewerProvider implements vscode.CustomReadonlyEditorProvider {
   static readonly viewType = "pdfannot.viewer";
 
   private readonly viewerLoadedEmitter = new vscode.EventEmitter<ViewerLoadedEvent>();
   readonly onViewerLoaded = this.viewerLoadedEmitter.event;
+
+  private readonly loadTimingsEmitter = new vscode.EventEmitter<LoadTimingsEvent>();
+  readonly onLoadTimings = this.loadTimingsEmitter.event;
 
   private readonly annotationsSentEmitter = new vscode.EventEmitter<AnnotationsSentEvent>();
   readonly onAnnotationsSent = this.annotationsSentEmitter.event;
@@ -34,11 +37,13 @@ export class PdfViewerProvider implements vscode.CustomReadonlyEditorProvider {
 
   async resolveCustomEditor(document: vscode.CustomDocument, webviewPanel: vscode.WebviewPanel): Promise<void> {
     const webviewFolder = vscode.Uri.joinPath(this.extensionUri, "dist", "webview");
-    webviewPanel.webview.options = { enableScripts: true, localResourceRoots: [webviewFolder] };
+    const pdfFolder = vscode.Uri.file(path.dirname(document.uri.fsPath));
+    webviewPanel.webview.options = { enableScripts: true, localResourceRoots: [webviewFolder, pdfFolder] };
     webviewPanel.webview.html = this.buildHtml(webviewPanel.webview, webviewFolder);
 
     const session = new ViewerSession(document.uri, webviewPanel.webview, this.extensionUri, {
       onLoaded: (event) => this.viewerLoadedEmitter.fire(event),
+      onLoadTimings: (event) => this.loadTimingsEmitter.fire(event),
       onAnnotationsSent: (event) => this.annotationsSentEmitter.fire(event),
     });
     this.sessions.set(document.uri.toString(), session);

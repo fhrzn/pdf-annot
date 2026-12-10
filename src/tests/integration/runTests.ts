@@ -55,8 +55,20 @@ async function runScenario(scenario: Scenario, extensionsFolder: string): Promis
       PDFANNOT_PROJECT_ROOT: projectRoot,
       PDFANNOT_WORKSPACE: workspace,
       PDFANNOT_NODE: process.execPath,
+      PDFANNOT_LARGE_PDF: process.env.PDFANNOT_LARGE_PDF ?? "",
     },
-    launchArgs: [workspace, "--user-data-dir", userDataFolder, "--extensions-dir", extensionsFolder, "--disable-workspace-trust"],
+    launchArgs: [
+      workspace,
+      "--user-data-dir",
+      userDataFolder,
+      "--extensions-dir",
+      extensionsFolder,
+      "--disable-workspace-trust",
+      // A window that is hidden or behind other windows is slowed down by Chromium, which makes the viewer drawing, and so the timings, depend on what is on the screen
+      "--disable-renderer-backgrounding",
+      "--disable-background-timer-throttling",
+      "--disable-backgrounding-occluded-windows",
+    ],
   });
 }
 

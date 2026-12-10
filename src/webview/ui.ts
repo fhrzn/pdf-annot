@@ -1,4 +1,6 @@
 import { colorToHex, highlightColorNames, highlightColors } from "../shared/colors.js";
+import { sortOrderLabels } from "../shared/sortAnnotations.js";
+import type { SortOrder } from "../shared/sortAnnotations.js";
 import { zoomPercentOptions } from "../shared/zoom.js";
 import { arrowLeftIcon, arrowRightIcon, noteIcon, redoIcon, undoIcon } from "./icons.js";
 
@@ -17,6 +19,7 @@ export type UiElements = {
   undo: HTMLButtonElement;
   redo: HTMLButtonElement;
   sidebarToggle: HTMLButtonElement;
+  sidebarSort: HTMLSelectElement;
   sidebarList: HTMLDivElement;
 };
 
@@ -144,10 +147,22 @@ export function buildUi(root: HTMLElement): UiElements {
 
   const sidebar = document.createElement("div");
   sidebar.id = "sidebar";
+  const sidebarHeader = document.createElement("div");
+  sidebarHeader.id = "sidebarHeader";
+  const sidebarSort = document.createElement("select");
+  sidebarSort.id = "sidebarSort";
+  sidebarSort.title = "Order of the annotations";
+  for (const [value, label] of Object.entries(sortOrderLabels) as [SortOrder, string][]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    sidebarSort.appendChild(option);
+  }
+  sidebarHeader.appendChild(sidebarSort);
   const sidebarList = document.createElement("div");
   sidebarList.id = "sidebarList";
-  sidebar.appendChild(sidebarList);
+  sidebar.append(sidebarHeader, sidebarList);
 
   root.append(toolbar, container, sidebar);
-  return { container, statusMessage, zoomOut, zoomIn, zoomSelect, pagePrevious, pageNext, pageInput, pageCount, colorButtons, autoHighlight, undo, redo, sidebarToggle, sidebarList };
+  return { container, statusMessage, zoomOut, zoomIn, zoomSelect, pagePrevious, pageNext, pageInput, pageCount, colorButtons, autoHighlight, undo, redo, sidebarToggle, sidebarSort, sidebarList };
 }

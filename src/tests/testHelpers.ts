@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,4 +21,13 @@ export function makeRotatedPdfCopy(directory: string, degrees: number): string {
   const rotatedPath = path.join(directory, `rotated-${degrees}.pdf`);
   fs.writeFileSync(rotatedPath, pdf.saveToBuffer("").asUint8Array());
   return rotatedPath;
+}
+
+// Makes a big copy of a PDF by adding a block of random bytes that nothing in the pages uses, so the file is large
+// to move and read, while opening it costs about the same as opening the original
+export function makePaddedPdf(inputPath: string, outputPath: string, extraMegabytes: number): void {
+  const pdf = mupdf.Document.openDocument(fs.readFileSync(inputPath), "application/pdf").asPDF()!;
+  const paddingStream = pdf.addRawStream(crypto.randomBytes(extraMegabytes * 1024 * 1024), pdf.newDictionary());
+  pdf.getTrailer().get("Root").put("PdfannotTestPadding", paddingStream);
+  fs.writeFileSync(outputPath, pdf.saveToBuffer("").asUint8Array());
 }
